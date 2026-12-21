@@ -9,7 +9,7 @@ import {
   exportStudiesCsv,
   exportStudiesRis,
 } from "@/lib/exporters";
-import { Download, Plus, Sparkles } from "lucide-react";
+import { Plus } from "lucide-react";
 
 export interface ExtractionMatrixViewProps {
   title?: string;
@@ -19,23 +19,23 @@ export interface ExtractionMatrixViewProps {
 function guessField(text: string, key: string): string {
   const lower = text.toLowerCase();
   if (key === "studyDesign") {
-    if (/double-blind|randomized/.test(lower)) return "Randomized Controlled Trial";
-    if (/meta-analysis/.test(lower)) return "Meta-Analysis";
-    if (/cohort/.test(lower)) return "Cohort Study";
-    if (/prospective/.test(lower)) return "Prospective Validation";
-    return "Empirical Study";
+    if (/double-blind|randomized/.test(lower)) return "Randomized controlled trial";
+    if (/meta-analysis/.test(lower)) return "Meta-analysis";
+    if (/cohort/.test(lower)) return "Cohort study";
+    if (/prospective/.test(lower)) return "Prospective validation";
+    return "Empirical study";
   }
   if (key === "sampleSize") {
     const mCohort = text.match(/(\d{2,5})\s+(?:patients|participants|adults|subjects|individuals)/i);
-    if (mCohort) return `N=${mCohort[1]}`;
+    if (mCohort) return `N = ${mCohort[1]}`;
     const mN = text.match(/\bn\s*=\s*(\d{2,5})\b/i);
-    if (mN) return `N=${mN[1]}`;
+    if (mN) return `N = ${mN[1]}`;
     const mEnr = text.match(/enrolled\s+(\d{2,5})/i);
-    return mEnr ? `N=${mEnr[1]}` : "See full text";
+    return mEnr ? `N = ${mEnr[1]}` : "See full text";
   }
   if (key === "followUp") {
     const m = text.match(/(\d+\s*(?:weeks?|months?|years?))/i);
-    return m ? m[1] : "Not stated in abstract";
+    return m ? m[1] : "Not reported";
   }
   if (key === "comparator") {
     if (/placebo/.test(lower)) return "Placebo";
@@ -67,7 +67,7 @@ export function ExtractionMatrixView({ title, extraColumns }: ExtractionMatrixVi
         .replace(/[^a-z0-9]+/g, "_")
         .replace(/^_|_$/g, "");
       if (key) {
-        addExtractionColumn({ key, label, description: "Custom AI-generated extraction field" });
+        addExtractionColumn({ key, label, description: "Custom extraction field" });
       }
     }
   }, [extraColumns, addExtractionColumn]);
@@ -100,42 +100,47 @@ export function ExtractionMatrixView({ title, extraColumns }: ExtractionMatrixVi
   };
 
   return (
-    <div className="ps-card">
-      <div className="ps-card-header">
+    <section className="lx-section">
+      <div className="lx-section-head">
         <div>
-          <div className="ps-eyebrow">DYNAMIC DATA EXTRACTION MATRIX</div>
-          <h3 className="ps-card-title">
-            {title || `Structured Extraction (${rows.length} ${included.length ? "Included" : "Candidate"} Studies)`}
-          </h3>
+          <h2 className="lx-section-title">
+            {title || `Table 1. Characteristics of Included Studies (n = ${rows.length})`}
+          </h2>
+          <p className="lx-subtitle">
+            Click any cell to edit inline · Schema expands dynamically via OpenUI or below
+          </p>
         </div>
-        <div className="ps-btn-row">
-          <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" onClick={handleAutoExtract}>
-            <Sparkles size={14} /> Auto-Extract Fields
+        <div className="lx-head-controls">
+          <button type="button" className="lx-btn lx-btn-outline" onClick={handleAutoExtract}>
+            Auto-Extract Fields
           </button>
+          <span className="lx-sep">·</span>
           <button
             type="button"
-            className="ps-btn ps-btn-ghost ps-btn-sm"
-            onClick={() => downloadTextFile("prismascreen-extraction.csv", exportStudiesCsv(rows, columns), "text/csv")}
+            className="lx-inline-link"
+            onClick={() =>
+              downloadTextFile("prismascreen-extraction.csv", exportStudiesCsv(rows, columns), "text/csv")
+            }
           >
-            <Download size={14} /> CSV
+            CSV
           </button>
           <button
             type="button"
-            className="ps-btn ps-btn-ghost ps-btn-sm"
+            className="lx-inline-link"
             onClick={() => downloadTextFile("prismascreen-included.ris", exportStudiesRis(rows))}
           >
             RIS
           </button>
           <button
             type="button"
-            className="ps-btn ps-btn-ghost ps-btn-sm"
+            className="lx-inline-link"
             onClick={() => downloadTextFile("prismascreen-included.bib", exportStudiesBibtex(rows))}
           >
             BibTeX
           </button>
           <button
             type="button"
-            className="ps-btn ps-btn-ghost ps-btn-sm"
+            className="lx-inline-link"
             onClick={() =>
               downloadTextFile(
                 "prismascreen-prisma-audit.json",
@@ -144,18 +149,18 @@ export function ExtractionMatrixView({ title, extraColumns }: ExtractionMatrixVi
               )
             }
           >
-            PRISMA JSON
+            JSON
           </button>
         </div>
       </div>
 
-      <div className="ps-table-wrap">
-        <table className="ps-table">
+      <div className="lx-table-scroll">
+        <table className="lx-booktabs">
           <thead>
             <tr>
               <th style={{ minWidth: 210 }}>Study (Author, Year)</th>
               {columns.map((c) => (
-                <th key={c.key} title={c.description} style={{ minWidth: 140 }}>
+                <th key={c.key} title={c.description} style={{ minWidth: 130 }}>
                   {c.label}
                 </th>
               ))}
@@ -165,16 +170,16 @@ export function ExtractionMatrixView({ title, extraColumns }: ExtractionMatrixVi
             {rows.map((s) => (
               <tr key={s.id}>
                 <td>
-                  <div className="ps-study-cell-title">{s.title}</div>
-                  <div className="ps-study-cell-meta">
-                    {s.authors[0]} • {s.year ?? "n.d."} • {s.journal}
+                  <div className="lx-cell-title">{s.title}</div>
+                  <div className="lx-cell-sub">
+                    {s.authors[0]} · {s.year ?? "n.d."} · <em>{s.journal}</em>
                   </div>
                 </td>
                 {columns.map((c) => (
                   <td key={c.key}>
                     <input
-                      className="ps-cell-input ps-cell-text"
-                      placeholder="Enter value..."
+                      className="lx-inline-input"
+                      placeholder="—"
                       value={s.extraction[c.key] ?? ""}
                       onChange={(e) => updateExtractionCell(s.id, c.key, e.target.value)}
                     />
@@ -186,18 +191,18 @@ export function ExtractionMatrixView({ title, extraColumns }: ExtractionMatrixVi
         </table>
       </div>
 
-      <div className="ps-add-row-bar">
+      <div className="lx-add-inline">
         <input
-          className="ps-input ps-input-sm"
-          placeholder="Add custom extraction column (e.g. KCCQ-CSS Change, Adverse Events)..."
+          className="lx-input"
+          placeholder="Add custom extraction column (e.g. KCCQ-CSS Change, LVEF Cutoff)…"
           value={newColLabel}
           onChange={(e) => setNewColLabel(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && handleAddColumn()}
         />
-        <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" onClick={handleAddColumn}>
-          <Plus size={14} /> Add Column
+        <button type="button" className="lx-btn lx-btn-outline" onClick={handleAddColumn}>
+          <Plus size={13} /> Add Column
         </button>
       </div>
-    </div>
+    </section>
   );
 }

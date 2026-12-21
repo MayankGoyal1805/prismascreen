@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useSrmaStore } from "@/store/use-srma-store";
-import { Plus, X, Play } from "lucide-react";
+import { Plus, X } from "lucide-react";
 
 export interface PicoProtocolCardViewProps {
   title?: string;
@@ -35,52 +35,62 @@ export function PicoProtocolCardView({ title, onRunSearch }: PicoProtocolCardVie
   };
 
   return (
-    <div className="ps-card ps-pico-card">
-      <div className="ps-card-header">
+    <section className="lx-section">
+      <div className="lx-section-head">
         <div>
-          <div className="ps-eyebrow">PRISMA-P PROTOCOL &amp; PICO ELIGIBILITY FRAMEWORK</div>
-          <h3 className="ps-card-title">{title || protocol.title}</h3>
+          <h1 className="lx-section-title">{title || protocol.title}</h1>
+          <p className="lx-subtitle">
+            PRISMA-P eligibility protocol — edits synchronize live with abstract highlighting
+          </p>
         </div>
         {onRunSearch && (
           <button
             type="button"
-            className="ps-btn ps-btn-primary ps-btn-sm"
+            className="lx-btn lx-btn-ink"
             onClick={() => onRunSearch(queryInput || lastSearchQuery)}
           >
-            <Play size={13} /> Run Multi-DB Search
+            Execute Multi-DB Search
           </button>
         )}
       </div>
 
-      <div className="ps-pico-grid">
-        {(
-          [
-            ["P", "Population", "population"],
-            ["I", "Intervention", "intervention"],
-            ["C", "Comparator", "comparator"],
-            ["O", "Outcome", "outcome"],
-          ] as const
-        ).map(([letter, label, field]) => (
-          <label key={field} className="ps-pico-box">
-            <span className="ps-pico-label">
-              <strong className="ps-pico-letter">{letter}</strong> {label}
-            </span>
-            <textarea
-              rows={2}
-              className="ps-textarea"
-              value={protocol[field]}
-              onChange={(e) => updateProtocol({ [field]: e.target.value })}
-            />
-          </label>
-        ))}
-      </div>
+      <table className="lx-booktabs lx-pico-table">
+        <thead>
+          <tr>
+            <th style={{ width: 150 }}>PICO Element</th>
+            <th>Eligibility Specification</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(
+            [
+              ["P · Population", "population"],
+              ["I · Intervention", "intervention"],
+              ["C · Comparator", "comparator"],
+              ["O · Outcome", "outcome"],
+            ] as const
+          ).map(([label, field]) => (
+            <tr key={field}>
+              <td className="lx-pico-key">{label}</td>
+              <td>
+                <textarea
+                  rows={2}
+                  className="lx-inline-textarea"
+                  value={protocol[field]}
+                  onChange={(e) => updateProtocol({ [field]: e.target.value })}
+                />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
 
-      <div className="ps-criteria-grid">
+      <div className="lx-terms-grid">
         <div>
-          <div className="ps-sublabel">Inclusion Highlight Terms (Green in Abstracts)</div>
-          <div className="ps-chip-list">
+          <div className="lx-smallcaps">Inclusion Highlight Terms</div>
+          <div className="lx-term-list">
             {protocol.highlightIncludeTerms.map((term) => (
-              <span key={term} className="ps-term-chip ps-term-inc">
+              <span key={term} className="lx-term lx-term-inc">
                 {term}
                 <button
                   type="button"
@@ -89,31 +99,32 @@ export function PicoProtocolCardView({ title, onRunSearch }: PicoProtocolCardVie
                       highlightIncludeTerms: protocol.highlightIncludeTerms.filter((t) => t !== term),
                     })
                   }
+                  aria-label={`Remove ${term}`}
                 >
                   <X size={11} />
                 </button>
               </span>
             ))}
           </div>
-          <div className="ps-add-row-bar">
+          <div className="lx-add-inline">
             <input
-              className="ps-input ps-input-sm"
-              placeholder="Add green highlight keyword..."
+              className="lx-input"
+              placeholder="Add inclusion highlight term…"
               value={newIncTerm}
               onChange={(e) => setNewIncTerm(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && addTerm("inc")}
             />
-            <button type="button" className="ps-btn ps-btn-ghost ps-btn-sm" onClick={() => addTerm("inc")}>
-              <Plus size={13} />
+            <button type="button" className="lx-btn lx-btn-outline" onClick={() => addTerm("inc")}>
+              <Plus size={12} />
             </button>
           </div>
         </div>
 
         <div>
-          <div className="ps-sublabel">Exclusion Signal Terms (Red in Abstracts)</div>
-          <div className="ps-chip-list">
+          <div className="lx-smallcaps">Exclusion Cue Terms</div>
+          <div className="lx-term-list">
             {protocol.highlightExcludeTerms.map((term) => (
-              <span key={term} className="ps-term-chip ps-term-exc">
+              <span key={term} className="lx-term lx-term-exc">
                 {term}
                 <button
                   type="button"
@@ -122,45 +133,46 @@ export function PicoProtocolCardView({ title, onRunSearch }: PicoProtocolCardVie
                       highlightExcludeTerms: protocol.highlightExcludeTerms.filter((t) => t !== term),
                     })
                   }
+                  aria-label={`Remove ${term}`}
                 >
                   <X size={11} />
                 </button>
               </span>
             ))}
           </div>
-          <div className="ps-add-row-bar">
+          <div className="lx-add-inline">
             <input
-              className="ps-input ps-input-sm"
-              placeholder="Add red exclusion signal..."
+              className="lx-input"
+              placeholder="Add exclusion cue term…"
               value={newExcTerm}
               onChange={(e) => setNewExcTerm(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && addTerm("exc")}
             />
-            <button type="button" className="ps-btn ps-btn-ghost ps-btn-sm" onClick={() => addTerm("exc")}>
-              <Plus size={13} />
+            <button type="button" className="lx-btn lx-btn-outline" onClick={() => addTerm("exc")}>
+              <Plus size={12} />
             </button>
           </div>
         </div>
       </div>
 
       {onRunSearch && (
-        <div className="ps-query-bar">
+        <div className="lx-add-inline" style={{ marginTop: 14 }}>
           <input
-            className="ps-input"
+            className="lx-input lx-mono"
             value={queryInput}
             onChange={(e) => setQueryInput(e.target.value)}
-            placeholder="Boolean search query across OpenAlex + PubMed + ClinicalTrials.gov..."
+            placeholder="Boolean search query across OpenAlex, PubMed & ClinicalTrials.gov…"
             onKeyDown={(e) => e.key === "Enter" && onRunSearch(queryInput)}
           />
           <button
             type="button"
-            className="ps-btn ps-btn-primary"
+            className="lx-btn lx-btn-ink"
             onClick={() => onRunSearch(queryInput)}
           >
-            Query 3 Databases
+            Query Databases
           </button>
         </div>
       )}
-    </div>
+    </section>
   );
 }

@@ -5,7 +5,6 @@ import { library } from "@/lib/library";
 import { ThemeProvider } from "@openuidev/intelligent-ui-library";
 import { Renderer } from "@openuidev/react-lang";
 import { SRMA_PRESETS, useSrmaStore } from "@/store/use-srma-store";
-import { PrismaFlowView } from "@/components/openui/prisma-flow";
 import { computeInterRaterAgreement } from "@/lib/meta-analysis";
 import {
   downloadTextFile,
@@ -16,24 +15,7 @@ import {
   parseReferenceFile,
 } from "@/lib/exporters";
 import type { WorkbenchStage } from "@/lib/srma-types";
-import {
-  Sparkles,
-  FlaskConical,
-  ListChecks,
-  Table2,
-  BarChart3,
-  Sun,
-  Moon,
-  Code2,
-  Download,
-  Send,
-  Database,
-  Eye,
-  EyeOff,
-  RefreshCw,
-  Layers,
-  Upload,
-} from "lucide-react";
+import { Code2, Command, Moon, Sun, Upload } from "lucide-react";
 
 interface CanvasView {
   id: string;
@@ -41,46 +23,26 @@ interface CanvasView {
   prompt: string;
   program: string;
   mode: string;
-  createdAt: number;
 }
 
-const INITIAL_STAGE_PROMPTS: Record<WorkbenchStage, (query: string) => string> = {
-  protocol: (q) => `Open PICO protocol builder and search databases for: ${q}`,
-  screening: (q) => `Search OpenAlex, PubMed, and ClinicalTrials.gov and screen studies for: ${q}`,
+const STAGE_PROMPTS: Record<WorkbenchStage, (query: string) => string> = {
+  protocol: (q) => `Open PICO protocol builder for: ${q}`,
+  screening: (q) => `Search and screen studies for: ${q}`,
   extraction: () =>
-    "Generate the dynamic data extraction matrix with KCCQ-CSS Change and Adverse Events columns plus Cochrane RoB 2 risk-of-bias matrix.",
+    "Generate structured extraction matrix adding KCCQ-CSS and Adverse Events columns plus Cochrane RoB 2.",
   synthesis: () =>
-    "Generate the DerSimonian-Laird random-effects meta-analysis forest plot and live PRISMA 2020 flow diagram.",
+    "Generate DerSimonian-Laird random-effects forest plot and PRISMA 2020 flow diagram.",
 };
 
-const QUICK_COMMANDS = [
-  {
-    label: "Conflict Adjudication",
-    prompt: "Show dual-reviewer conflicts and Cohen's kappa adjudication queue",
-  },
-  {
-    label: "Extract + Custom Columns",
-    prompt: "Build data extraction matrix adding KCCQ-CSS, LVEF cutoff, and Adverse Events columns plus RoB 2",
-  },
-  {
-    label: "Random-Effects Forest Plot",
-    prompt: "Run random-effects meta-analysis forest plot and PRISMA 2020 flow",
-  },
-  {
-    label: "Edit PICO Protocol",
-    prompt: "Open PICO protocol and eligibility criteria builder",
-  },
-];
-
 export default function PrismaWorkbench() {
-  const [themeMode, setThemeMode] = useState<"light" | "dark">("dark");
+  const [themeMode, setThemeMode] = useState<"light" | "dark">("light");
+  const [commandOpen, setCommandOpen] = useState(false);
   const [commandInput, setCommandInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [showCodeDrawer, setShowCodeDrawer] = useState(false);
-  const [engineBadge, setEngineBadge] = useState<string>("OpenUI Lang Runtime");
-  const [views, setViews] = useState<CanvasView[]>([]);
-  const [activeViewId, setActiveViewId] = useState<string | null>(null);
+  const [activeView, setActiveView] = useState<CanvasView | null>(null);
   const [activePresetId, setActivePresetId] = useState<string>(SRMA_PRESETS[0].id);
+  const [importNotice, setImportNotice] = useState<string | null>(null);
 
   const activeStage = useSrmaStore((s) => s.activeStage);
   const setActiveStage = useSrmaStore((s) => s.setActiveStage);
@@ -92,13 +54,12 @@ export default function PrismaWorkbench() {
   const setBlindMode = useSrmaStore((s) => s.setBlindMode);
   const extractionColumns = useSrmaStore((s) => s.extractionColumns);
   const applyPreset = useSrmaStore((s) => s.applyPreset);
-  const lastSearchQuery = useSrmaStore((s) => s.lastSearchQuery);
   const ingestStudies = useSrmaStore((s) => s.ingestStudies);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [importNotice, setImportNotice] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const initializedRef = useRef(false);
+  const commandInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const allStudies = useMemo(
     () => studiesOrder.map((id) => studiesById[id]).filter(Boolean),
@@ -106,17 +67,44 @@ export default function PrismaWorkbench() {
   );
   const agreement = useMemo(() => computeInterRaterAgreement(allStudies), [allStudies]);
 
-  const counts = useMemo(() => {
+  const prisma = useMemo(() => {
+    const dbCount = sourceStats.openalex + sourceStats.pubmed;
+    const regCount = sourceStats.clinicaltrials + sourceStats.import;
+    const totalIdentified = dbCount + regCount || allStudies.length + sourceStats.duplicatesRemoved;
     let inc = 0;
     let exc = 0;
     let maybe = 0;
+    const reasons: Record<string, number> = {};
     for (const s of allStudies) {
       if (s.finalDecision === "include") inc += 1;
-      else if (s.finalDecision === "exclude") exc += 1;
-      else if (s.finalDecision === "maybe") maybe += 1;
+      else if (s.finalDecision === "exclude") {
+        exc += 1;
+        const r = s.exclusionReason || "Eligibility criteria";
+        reasons[r] = (reasons[r] ?? 0) + 1;
+      } else if (s.finalDecision === "maybe") maybe += 1;
     }
-    return { inc, exc, maybe, total: allStudies.length };
-  }, [allStudies]);
+    const screened = inc + exc + maybe;
+    const topReasons = Object.entries(reasons)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4);
+    const robAssessed = allStudies.filter(
+      (s) => s.finalDecision === "include" && s.rob2.overall !== "unassessed",
+    ).length;
+    return {
+      dbCount,
+      regCount,
+      totalIdentified,
+      dupes: sourceStats.duplicatesRemoved,
+      unique: allStudies.length,
+      screened,
+      remaining: allStudies.length - screened,
+      inc,
+      exc,
+      maybe,
+      topReasons,
+      robAssessed,
+    };
+  }, [allStudies, sourceStats]);
 
   const runOpenUiCommand = useCallback(
     async (prompt: string, label?: string, overrideQuery?: string) => {
@@ -128,20 +116,13 @@ export default function PrismaWorkbench() {
       abortRef.current = controller;
 
       const viewId = `view-${Date.now()}`;
-      const shortLabel = label || (cleanPrompt.length > 32 ? `${cleanPrompt.slice(0, 32)}…` : cleanPrompt);
-
-      setViews((prev) => [
-        ...prev.slice(-7),
-        {
-          id: viewId,
-          label: shortLabel,
-          prompt: cleanPrompt,
-          program: "",
-          mode: "streaming",
-          createdAt: Date.now(),
-        },
-      ]);
-      setActiveViewId(viewId);
+      setActiveView({
+        id: viewId,
+        label: label || cleanPrompt.slice(0, 36),
+        prompt: cleanPrompt,
+        program: "",
+        mode: "streaming",
+      });
       setIsStreaming(true);
 
       const st = useSrmaStore.getState();
@@ -168,16 +149,8 @@ export default function PrismaWorkbench() {
           }),
         });
 
-        const modeHeader = res.headers.get("X-PrismaScreen-Mode") || "openui-runtime";
-        setEngineBadge(
-          modeHeader.startsWith("openui-gateway:")
-            ? `OpenUI Gateway · ${modeHeader.replace("openui-gateway:", "")}`
-            : "OpenUI Lang Runtime · Live DBs",
-        );
-
-        if (!res.ok || !res.body) {
-          throw new Error(`Request failed (${res.status})`);
-        }
+        const modeHeader = res.headers.get("X-PrismaScreen-Mode") || "openui-lang-runtime";
+        if (!res.ok || !res.body) throw new Error(`Request failed (${res.status})`);
 
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
@@ -188,10 +161,10 @@ export default function PrismaWorkbench() {
           if (done) break;
           accumulated += decoder.decode(value, { stream: true });
           const snapshot = accumulated;
-          setViews((prev) =>
-            prev.map((v) =>
-              v.id === viewId ? { ...v, program: snapshot, mode: modeHeader } : v,
-            ),
+          setActiveView((prev) =>
+            prev && prev.id === viewId
+              ? { ...prev, program: snapshot, mode: modeHeader }
+              : prev,
           );
         }
       } catch (err) {
@@ -204,31 +177,47 @@ export default function PrismaWorkbench() {
     [],
   );
 
-  // Hydrate persisted store once and bootstrap the initial live screening view
+  // Hydrate persisted store once and bootstrap initial screening view
   useEffect(() => {
     if (initializedRef.current) return;
     initializedRef.current = true;
     const maybePromise = useSrmaStore.persist.rehydrate();
     Promise.resolve(maybePromise).finally(() => {
       const q = useSrmaStore.getState().lastSearchQuery || SRMA_PRESETS[0].searchQuery;
-      runOpenUiCommand(INITIAL_STAGE_PROMPTS.screening(q), "Screening Cockpit", q);
+      runOpenUiCommand(STAGE_PROMPTS.screening(q), "Screening", q);
     });
   }, [runOpenUiCommand]);
+
+  // Global Cmd/Ctrl+K toggle for OpenUI generative command line
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandOpen((open) => {
+          const next = !open;
+          if (next) setTimeout(() => commandInputRef.current?.focus(), 20);
+          return next;
+        });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const handleStageSelect = (stage: WorkbenchStage, label: string) => {
     setActiveStage(stage);
     const q = useSrmaStore.getState().lastSearchQuery || SRMA_PRESETS[0].searchQuery;
-    runOpenUiCommand(INITIAL_STAGE_PROMPTS[stage](q), label, q);
+    runOpenUiCommand(STAGE_PROMPTS[stage](q), label, q);
   };
 
-  const handlePresetClick = (presetId: string) => {
+  const handlePresetChange = (presetId: string) => {
     const preset = SRMA_PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
     setActivePresetId(presetId);
     applyPreset(presetId);
     setActiveStage("screening");
     runOpenUiCommand(
-      `Search OpenAlex, PubMed, and ClinicalTrials.gov and screen studies for: ${preset.searchQuery}`,
+      `Search and screen studies for: ${preset.searchQuery}`,
       preset.label,
       preset.searchQuery,
     );
@@ -239,255 +228,258 @@ export default function PrismaWorkbench() {
     if (!commandInput.trim()) return;
     const q = commandInput.trim();
     setCommandInput("");
+    setCommandOpen(false);
     runOpenUiCommand(q);
   };
 
-  const activeView = views.find((v) => v.id === activeViewId) ?? views[views.length - 1] ?? null;
-
   return (
     <ThemeProvider mode={themeMode}>
-      <div className="ps-shell" data-theme={themeMode}>
-        {/* Top Clinical Studio Bar */}
-        <header className="ps-topbar">
-          <div className="ps-brand">
-            <div className="ps-brand-icon">
-              <Layers size={18} />
-            </div>
-            <div>
-              <div className="ps-brand-name">
-                PrismaScreen <span className="ps-brand-tag">OpenUI SRMA</span>
-              </div>
-              <div className="ps-brand-sub">Burn the Chat • Systematic Review &amp; Meta-Analysis Workbench</div>
-            </div>
-          </div>
-
-          <div className="ps-presets">
-            {SRMA_PRESETS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className={`ps-preset-btn ${activePresetId === p.id ? "is-active" : ""}`}
-                onClick={() => handlePresetClick(p.id)}
+      <div className="lx-page" data-theme={themeMode}>
+        {/* Single 52px Scholarly Journal Masthead */}
+        <header className="lx-masthead">
+          <div className="lx-masthead-inner">
+            <div className="lx-brand-group">
+              <span className="lx-wordmark">PrismaScreen</span>
+              <span className="lx-sep" aria-hidden="true">/</span>
+              <select
+                aria-label="Select systematic review protocol"
+                className="lx-review-select"
+                value={activePresetId}
+                onChange={(e) => handlePresetChange(e.target.value)}
               >
-                <span className="ps-preset-badge">{p.badge}</span>
-                {p.label}
-              </button>
-            ))}
-          </div>
+                {SRMA_PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label} ({p.badge})
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          <div className="ps-topbar-right">
-            <span className="ps-engine-pill" title="Powered by @openuidev/react-lang Renderer & custom SRMA library">
-              <Sparkles size={12} /> {engineBadge}
-            </span>
-            <button
-              type="button"
-              className={`ps-icon-btn ${showCodeDrawer ? "is-active" : ""}`}
-              onClick={() => setShowCodeDrawer((s) => !s)}
-              title="Inspect live OpenUI Lang source"
-            >
-              <Code2 size={16} />
-            </button>
-            <button
-              type="button"
-              className="ps-icon-btn"
-              onClick={() => setThemeMode((m) => (m === "dark" ? "light" : "dark"))}
-              title="Toggle Light/Dark theme"
-            >
-              {themeMode === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-            </button>
+            <nav className="lx-nav" aria-label="Systematic review sections">
+              {(
+                [
+                  ["protocol", "I. Protocol"],
+                  ["screening", `II. Screening (${prisma.unique})`],
+                  ["extraction", `III. Extraction & RoB (${prisma.inc})`],
+                  ["synthesis", "IV. Synthesis"],
+                ] as const
+              ).map(([stage, label]) => (
+                <button
+                  key={stage}
+                  type="button"
+                  className={`lx-nav-link ${activeStage === stage ? "is-active" : ""}`}
+                  onClick={() => handleStageSelect(stage, label)}
+                >
+                  {label}
+                </button>
+              ))}
+            </nav>
+
+            <div className="lx-masthead-actions">
+              <button
+                type="button"
+                className={`lx-util-btn ${commandOpen ? "is-active" : ""}`}
+                onClick={() => {
+                  setCommandOpen((o) => {
+                    const next = !o;
+                    if (next) setTimeout(() => commandInputRef.current?.focus(), 20);
+                    return next;
+                  });
+                }}
+                title="Open OpenUI generative command bar (Ctrl/Cmd+K)"
+              >
+                <Command size={13} />
+                <span>Command</span>
+                <kbd>⌘K</kbd>
+              </button>
+              <button
+                type="button"
+                className={`lx-util-btn ${showCodeDrawer ? "is-active" : ""}`}
+                onClick={() => setShowCodeDrawer((s) => !s)}
+                title="Inspect live OpenUI Lang source"
+              >
+                <Code2 size={14} />
+              </button>
+              <button
+                type="button"
+                className="lx-util-btn"
+                onClick={() => setThemeMode((m) => (m === "light" ? "dark" : "light"))}
+                title="Toggle paper / ink mode"
+              >
+                {themeMode === "light" ? <Moon size={14} /> : <Sun size={14} />}
+              </button>
+            </div>
           </div>
         </header>
 
-        {/* 4-Stage SRMA Workflow Stepper */}
-        <nav className="ps-stepper" aria-label="SRMA workflow stages">
-          {(
-            [
-              ["protocol", "1. PICO Protocol & Search", FlaskConical],
-              ["screening", "2. Blinded Screening", ListChecks],
-              ["extraction", "3. Extraction & RoB 2", Table2],
-              ["synthesis", "4. Forest Plot & PRISMA", BarChart3],
-            ] as const
-          ).map(([stage, label, Icon]) => (
-            <button
-              key={stage}
-              type="button"
-              className={`ps-step-btn ${activeStage === stage ? "is-active" : ""}`}
-              onClick={() => handleStageSelect(stage, label.replace(/^\d+\.\s*/, ""))}
-            >
-              <Icon size={15} />
-              <span>{label}</span>
-              {stage === "screening" && counts.total > 0 && (
-                <span className="ps-step-count">{counts.total}</span>
-              )}
-              {stage === "extraction" && counts.inc > 0 && (
-                <span className="ps-step-count ps-step-count-inc">{counts.inc}</span>
-              )}
-            </button>
-          ))}
-
-          <div className="ps-stepper-spacer" />
-
-          <div className="ps-shortcuts-hint">
-            <span>Shortcuts:</span> <kbd>I</kbd> Include <kbd>M</kbd> Maybe <kbd>E</kbd> Exclude{" "}
-            <kbd>J/K</kbd> Nav <kbd>B</kbd> Blind
-          </div>
-        </nav>
-
-        {/* Main Split-Screen Workbench: Adaptive OpenUI Canvas + Persistent Live PRISMA Rail */}
-        <div className="ps-main-grid">
-          <main className="ps-canvas-pane">
-            {/* Non-Chat Generative Command Bar */}
-            <form className="ps-command-bar" onSubmit={handleCommandSubmit}>
-              <Sparkles size={16} className="ps-command-icon" />
+        {/* Expandable OpenUI Command Strip (hidden by default to maximize manuscript space) */}
+        {commandOpen && (
+          <div className="lx-command-strip">
+            <form className="lx-command-form" onSubmit={handleCommandSubmit}>
+              <span className="lx-command-prompt">\openui</span>
               <input
-                className="ps-command-input"
+                ref={commandInputRef}
+                className="lx-command-input"
                 value={commandInput}
                 onChange={(e) => setCommandInput(e.target.value)}
-                placeholder="Generate an SRMA screen or search a new clinical topic (e.g. 'Screen SGLT2 inhibitors in CKD and show RoB 2')..."
+                placeholder="Search a new clinical question or request a view (e.g. 'Screen SGLT2 inhibitors in CKD' or 'Show conflict adjudication')..."
               />
-              <button type="submit" className="ps-btn ps-btn-primary ps-btn-sm" disabled={isStreaming}>
-                {isStreaming ? <RefreshCw size={14} className="ps-spin" /> : <Send size={14} />}
-                {isStreaming ? "Streaming UI..." : "Generate UI"}
+              <button type="submit" className="lx-btn lx-btn-ink" disabled={isStreaming}>
+                {isStreaming ? "Streaming…" : "Execute"}
               </button>
             </form>
+          </div>
+        )}
 
-            {/* Quick Action Chips & Generated Screen Tabs */}
-            <div className="ps-canvas-subbar">
-              <div className="ps-quick-chips">
-                {QUICK_COMMANDS.map((cmd) => (
-                  <button
-                    key={cmd.label}
-                    type="button"
-                    className="ps-quick-chip"
-                    onClick={() => runOpenUiCommand(cmd.prompt, cmd.label)}
-                  >
-                    + {cmd.label}
-                  </button>
-                ))}
+        {/* Optional OpenUI Lang Source Inspector */}
+        {showCodeDrawer && activeView && (
+          <div className="lx-source-strip">
+            <div className="lx-source-inner">
+              <div className="lx-source-head">
+                <span>OpenUI Lang Source — rendered via @openuidev/react-lang</span>
+                <span>{activeView.mode}</span>
               </div>
-
-              {views.length > 1 && (
-                <div className="ps-view-tabs">
-                  {views.map((v) => (
-                    <button
-                      key={v.id}
-                      type="button"
-                      className={`ps-view-tab ${activeView?.id === v.id ? "is-active" : ""}`}
-                      onClick={() => setActiveViewId(v.id)}
-                    >
-                      {v.label}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <pre>{activeView.program || "% streaming..."}</pre>
             </div>
+          </div>
+        )}
 
-            {/* Optional OpenUI Lang Source Inspector (for judges!) */}
-            {showCodeDrawer && activeView && (
-              <div className="ps-code-drawer">
-                <div className="ps-code-drawer-head">
-                  <span>LIVE OPENUI LANG PROGRAM ({activeView.mode})</span>
-                  <span>Rendered by @openuidev/react-lang &lt;Renderer /&gt;</span>
-                </div>
-                <pre>{activeView.program || "// Waiting for stream..."}</pre>
-              </div>
+        {/* Main 2-Column Editorial Layout: Manuscript Workspace + Tufte Margin */}
+        <div className="lx-body">
+          <main className="lx-main">
+            {activeView?.program ? (
+              <Renderer
+                response={activeView.program}
+                library={library}
+                isStreaming={isStreaming}
+                onAction={(event) => {
+                  const msg =
+                    (event as { humanFriendlyMessage?: string }).humanFriendlyMessage ||
+                    (event as { params?: { message?: string } }).params?.message ||
+                    "";
+                  if (msg) {
+                    if (/extract|rob/i.test(msg)) setActiveStage("extraction");
+                    else if (/forest|meta|prisma/i.test(msg)) setActiveStage("synthesis");
+                    else if (/search/i.test(msg)) setActiveStage("screening");
+                    runOpenUiCommand(msg);
+                  }
+                }}
+              />
+            ) : (
+              <div className="lx-loading">Loading manuscript workbench…</div>
             )}
-
-            {/* OpenUI Generative Surface */}
-            <div className="ps-openui-surface">
-              {activeView?.program ? (
-                <Renderer
-                  response={activeView.program}
-                  library={library}
-                  isStreaming={isStreaming}
-                  onAction={(event) => {
-                    const msg =
-                      (event as { humanFriendlyMessage?: string }).humanFriendlyMessage ||
-                      (event as { params?: { message?: string } }).params?.message ||
-                      "";
-                    if (msg) {
-                      if (/extract|rob/i.test(msg)) setActiveStage("extraction");
-                      else if (/forest|meta|prisma/i.test(msg)) setActiveStage("synthesis");
-                      else if (/search/i.test(msg)) setActiveStage("screening");
-                      runOpenUiCommand(msg);
-                    }
-                  }}
-                />
-              ) : (
-                <div className="ps-loading-box">Initializing PrismaScreen OpenUI Workbench...</div>
-              )}
-            </div>
           </main>
 
-          {/* Persistent Live Right Rail — Synchronized with Every OpenUI Component */}
-          <aside className="ps-rail">
-            <PrismaFlowView compact title="Live PRISMA 2020 Counter" />
+          {/* Tufte-Style Right Margin: Booktabs PRISMA Table, Inter-Rater κ & Exports */}
+          <aside className="lx-margin">
+            <section className="lx-margin-section">
+              <div className="lx-margin-head">
+                <h2 className="lx-margin-title">Table 1. PRISMA 2020 Summary</h2>
+                <span className="lx-mono-muted">
+                  {prisma.screened}/{prisma.unique}
+                </span>
+              </div>
+              <table className="lx-booktabs lx-booktabs-compact">
+                <thead>
+                  <tr>
+                    <th>Stage</th>
+                    <th className="lx-num">n</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Databases (OpenAlex, PubMed)</td>
+                    <td className="lx-num">{prisma.dbCount}</td>
+                  </tr>
+                  <tr>
+                    <td>Registries &amp; Imports</td>
+                    <td className="lx-num">{prisma.regCount}</td>
+                  </tr>
+                  <tr>
+                    <td className="lx-muted">Duplicates removed</td>
+                    <td className="lx-num lx-muted">−{prisma.dupes}</td>
+                  </tr>
+                  <tr className="lx-row-rule">
+                    <td>Records screened</td>
+                    <td className="lx-num">{prisma.screened}</td>
+                  </tr>
+                  <tr>
+                    <td className="lx-inc-text">Included in synthesis</td>
+                    <td className="lx-num lx-inc-text">{prisma.inc}</td>
+                  </tr>
+                  <tr>
+                    <td className="lx-maybe-text">Full-text / Maybe</td>
+                    <td className="lx-num lx-maybe-text">{prisma.maybe}</td>
+                  </tr>
+                  <tr>
+                    <td className="lx-exc-text">Excluded</td>
+                    <td className="lx-num lx-exc-text">{prisma.exc}</td>
+                  </tr>
+                </tbody>
+              </table>
 
-            {/* Dual-Reviewer Agreement & Blind Mode Card */}
-            <div className="ps-card ps-rail-card">
-              <div className="ps-rail-head">
-                <span className="ps-eyebrow">DUAL-REVIEWER TELEMETRY</span>
+              {prisma.topReasons.length > 0 && (
+                <div className="lx-reasons-summary">
+                  <div className="lx-smallcaps">Exclusion breakdown</div>
+                  <ul>
+                    {prisma.topReasons.map(([reason, count]) => (
+                      <li key={reason}>
+                        <span>{reason}</span>
+                        <span className="lx-mono">{count}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </section>
+
+            <section className="lx-margin-section">
+              <div className="lx-margin-head">
+                <h2 className="lx-margin-title">Dual-Reviewer Reliability</h2>
                 <button
                   type="button"
-                  className={`ps-pill-btn ${blindMode ? "is-warn" : ""}`}
+                  className={`lx-text-toggle ${blindMode ? "is-warn" : ""}`}
                   onClick={() => setBlindMode(!blindMode)}
                 >
-                  {blindMode ? <EyeOff size={12} /> : <Eye size={12} />}
-                  {blindMode ? "Blinded" : "Unblinded"}
+                  {blindMode ? "Blind: On" : "Blind: Off"}
                 </button>
               </div>
-              <div className="ps-metric-grid">
-                <div className="ps-metric-box">
-                  <span className="ps-metric-label">Cohen&apos;s κ</span>
-                  <strong>
+              <dl className="lx-stat-list">
+                <div>
+                  <dt>Cohen&apos;s κ</dt>
+                  <dd className="lx-mono">
                     {blindMode
-                      ? "Hidden"
+                      ? "hidden"
                       : agreement.cohensKappa !== null
-                        ? agreement.cohensKappa.toFixed(2)
+                        ? `${agreement.cohensKappa.toFixed(2)} (${agreement.interpretation.toLowerCase()})`
                         : "—"}
-                  </strong>
-                  <small>{blindMode ? "Unblind to inspect" : agreement.interpretation}</small>
+                  </dd>
                 </div>
-                <div className="ps-metric-box">
-                  <span className="ps-metric-label">Conflicts</span>
-                  <strong className={agreement.conflicts > 0 && !blindMode ? "ps-text-warn" : ""}>
-                    {blindMode ? "Hidden" : agreement.conflicts}
-                  </strong>
-                  <small>{agreement.dualScreened} dual-screened</small>
+                <div>
+                  <dt>Disagreements</dt>
+                  <dd className={`lx-mono ${!blindMode && agreement.conflicts > 0 ? "lx-exc-text" : ""}`}>
+                    {blindMode ? "hidden" : `${agreement.conflicts} of ${agreement.dualScreened}`}
+                  </dd>
                 </div>
-              </div>
-            </div>
+                <div>
+                  <dt>RoB 2 appraised</dt>
+                  <dd className="lx-mono">
+                    {prisma.robAssessed} / {prisma.inc}
+                  </dd>
+                </div>
+              </dl>
+            </section>
 
-            {/* Live Database Provenance */}
-            <div className="ps-card ps-rail-card">
-              <div className="ps-rail-head">
-                <span className="ps-eyebrow">DATABASE PROVENANCE</span>
-                <Database size={13} className="ps-muted-icon" />
+            <section className="lx-margin-section">
+              <div className="lx-margin-head">
+                <h2 className="lx-margin-title">Sources &amp; Audit Export</h2>
               </div>
-              <div className="ps-prov-list">
-                <div className="ps-prov-row">
-                  <span>OpenAlex Scholarly Graph</span>
-                  <strong>{sourceStats.openalex}</strong>
-                </div>
-                <div className="ps-prov-row">
-                  <span>PubMed / MEDLINE</span>
-                  <strong>{sourceStats.pubmed}</strong>
-                </div>
-                <div className="ps-prov-row">
-                  <span>ClinicalTrials.gov v2</span>
-                  <strong>{sourceStats.clinicaltrials}</strong>
-                </div>
-                {sourceStats.import > 0 && (
-                  <div className="ps-prov-row">
-                    <span>RIS / BibTeX Imports</span>
-                    <strong>{sourceStats.import}</strong>
-                  </div>
-                )}
-                <div className="ps-prov-row ps-prov-dedupe">
-                  <span>DOI / Title Deduplicated</span>
-                  <strong>−{sourceStats.duplicatesRemoved}</strong>
-                </div>
-              </div>
+              <p className="lx-margin-note">
+                OpenAlex ({sourceStats.openalex}) · PubMed ({sourceStats.pubmed}) · ClinicalTrials.gov (
+                {sourceStats.clinicaltrials})
+                {sourceStats.import > 0 ? ` · Imported (${sourceStats.import})` : ""}
+              </p>
+
               <input
                 ref={fileInputRef}
                 type="file"
@@ -501,47 +493,44 @@ export default function PrismaWorkbench() {
                     if (parsed.length > 0) {
                       ingestStudies(parsed, { import: parsed.length }, "merge");
                       useSrmaStore.getState().runHeuristicAiTriage();
-                      setImportNotice(`Imported ${parsed.length} records from ${file.name}`);
+                      setImportNotice(`Imported ${parsed.length} records from ${file.name}.`);
                     } else {
-                      setImportNotice(`No valid RIS/BibTeX entries found in ${file.name}`);
+                      setImportNotice(`No valid RIS/BibTeX entries found in ${file.name}.`);
                     }
                   });
                   e.target.value = "";
                 }}
               />
-              <button
-                type="button"
-                className="ps-btn ps-btn-ghost ps-btn-sm"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <Upload size={13} /> Import .RIS / .BibTeX File
-              </button>
-              {importNotice && <p className="ps-rail-footnote">{importNotice}</p>}
-            </div>
 
-            {/* Publication Audit Exports */}
-            <div className="ps-card ps-rail-card">
-              <div className="ps-rail-head">
-                <span className="ps-eyebrow">AUDIT TRAIL &amp; CITATION EXPORT</span>
-                <Download size={13} className="ps-muted-icon" />
-              </div>
-              <div className="ps-export-grid">
+              <div className="lx-link-list">
                 <button
                   type="button"
-                  className="ps-btn ps-btn-secondary ps-btn-sm"
+                  className="lx-inline-link"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Upload size={12} /> Import .RIS / .BibTeX
+                </button>
+              </div>
+              {importNotice && <p className="lx-margin-note">{importNotice}</p>}
+
+              <div className="lx-export-links">
+                <button
+                  type="button"
+                  className="lx-inline-link"
                   onClick={() =>
                     downloadTextFile(
-                      "prismascreen-all-studies.csv",
+                      "prismascreen-studies.csv",
                       exportStudiesCsv(allStudies, extractionColumns),
                       "text/csv",
                     )
                   }
                 >
-                  Full CSV
+                  CSV
                 </button>
+                <span>·</span>
                 <button
                   type="button"
-                  className="ps-btn ps-btn-secondary ps-btn-sm"
+                  className="lx-inline-link"
                   onClick={() =>
                     downloadTextFile(
                       "prismascreen-included.ris",
@@ -549,11 +538,12 @@ export default function PrismaWorkbench() {
                     )
                   }
                 >
-                  Included RIS
+                  RIS
                 </button>
+                <span>·</span>
                 <button
                   type="button"
-                  className="ps-btn ps-btn-secondary ps-btn-sm"
+                  className="lx-inline-link"
                   onClick={() =>
                     downloadTextFile(
                       "prismascreen-included.bib",
@@ -563,9 +553,10 @@ export default function PrismaWorkbench() {
                 >
                   BibTeX
                 </button>
+                <span>·</span>
                 <button
                   type="button"
-                  className="ps-btn ps-btn-secondary ps-btn-sm"
+                  className="lx-inline-link"
                   onClick={() =>
                     downloadTextFile(
                       "prismascreen-prisma2020.json",
@@ -577,10 +568,12 @@ export default function PrismaWorkbench() {
                   PRISMA JSON
                 </button>
               </div>
-              <p className="ps-rail-footnote">
-                Active Query: <code>{lastSearchQuery}</code>
+
+              <p className="lx-margin-keys">
+                Keys: <kbd>I</kbd> include · <kbd>M</kbd> maybe · <kbd>E</kbd> exclude ·{" "}
+                <kbd>Z</kbd> undo · <kbd>J</kbd>/<kbd>K</kbd> nav · <kbd>B</kbd> blind
               </p>
-            </div>
+            </section>
           </aside>
         </div>
       </div>

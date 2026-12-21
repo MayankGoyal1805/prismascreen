@@ -1,21 +1,30 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import { Source_Serif_4, IBM_Plex_Sans, IBM_Plex_Mono } from "next/font/google";
 import "./globals.css";
 
-const inter = Inter({
+const sourceSerif = Source_Serif_4({
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  style: ["normal", "italic"],
+  variable: "--font-serif",
+});
+
+const ibmPlexSans = IBM_Plex_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
   variable: "--font-sans",
 });
 
-const jetbrainsMono = JetBrains_Mono({
+const ibmPlexMono = IBM_Plex_Mono({
   subsets: ["latin"],
+  weight: ["400", "500", "600"],
   variable: "--font-mono",
 });
 
 export const metadata: Metadata = {
-  title: "PrismaScreen — AI-Native SRMA Workbench on OpenUI",
+  title: "PrismaScreen — Systematic Review & Meta-Analysis Workbench",
   description:
-    "Burn the chat for systematic reviews: Rayyan-grade blinded screening, live PRISMA 2020 flow diagrams, Cochrane RoB 2 traffic-light matrices, and DerSimonian-Laird forest plots powered by OpenUI.",
+    "Scholarly systematic review workbench built on OpenUI: blinded title/abstract screening, live PRISMA 2020 flow, Cochrane RoB 2 assessment, and DerSimonian–Laird meta-analysis.",
 };
 
 export default function RootLayout({
@@ -25,7 +34,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className={`${inter.className} ${inter.variable} ${jetbrainsMono.variable}`}>
+      <body
+        className={`${ibmPlexSans.className} ${sourceSerif.variable} ${ibmPlexSans.variable} ${ibmPlexMono.variable}`}
+      >
         {children}
       </body>
     </html>

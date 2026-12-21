@@ -8,20 +8,7 @@ import {
   type ScreeningDecision,
   type StudyRecord,
 } from "@/lib/srma-types";
-import {
-  Check,
-  X,
-  HelpCircle,
-  Eye,
-  EyeOff,
-  ExternalLink,
-  Sparkles,
-  AlertTriangle,
-  ChevronLeft,
-  ChevronRight,
-  Search,
-  Undo2,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Undo2 } from "lucide-react";
 
 export interface ScreeningDeckViewProps {
   query?: string;
@@ -52,14 +39,14 @@ function renderHighlightedAbstract(
     const lower = part.toLowerCase();
     if (incSet.has(lower)) {
       return (
-        <mark key={idx} className="ps-mark-inc">
+        <mark key={idx} className="lx-mark-inc">
           {part}
         </mark>
       );
     }
     if (exc.some((e) => e.toLowerCase() === lower)) {
       return (
-        <mark key={idx} className="ps-mark-exc">
+        <mark key={idx} className="lx-mark-exc">
           {part}
         </mark>
       );
@@ -68,7 +55,7 @@ function renderHighlightedAbstract(
   });
 }
 
-function sourceBadgeLabel(source: StudyRecord["source"]) {
+function sourceLabel(source: StudyRecord["source"]) {
   switch (source) {
     case "openalex":
       return "OpenAlex";
@@ -110,7 +97,6 @@ export function ScreeningDeckView({
   const [keywordFilter, setKeywordFilter] = useState("");
   const fetchedQueryRef = useRef<string | null>(null);
 
-  // Fetch real literature from OpenAlex + PubMed + ClinicalTrials.gov if a new query prop arrives
   useEffect(() => {
     if (isStreaming || !query?.trim()) return;
     if (fetchedQueryRef.current === query.trim()) return;
@@ -163,7 +149,6 @@ export function ScreeningDeckView({
     () => studiesOrder.map((id) => studiesById[id]).filter(Boolean),
     [studiesOrder, studiesById],
   );
-
   const agreement = useMemo(() => computeInterRaterAgreement(allStudies), [allStudies]);
 
   const filteredStudies = useMemo(() => {
@@ -186,7 +171,6 @@ export function ScreeningDeckView({
 
   const activeStudy =
     filteredStudies.find((s) => s.id === selectedStudyId) ?? filteredStudies[0] ?? null;
-
   const activeIdx = activeStudy
     ? filteredStudies.findIndex((s) => s.id === activeStudy.id)
     : -1;
@@ -200,7 +184,6 @@ export function ScreeningDeckView({
     }
   };
 
-  // Rayyan-style keyboard shortcuts: I / E / M / J / K / B
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -250,35 +233,29 @@ export function ScreeningDeckView({
   const includedCount = allStudies.filter((s) => s.finalDecision === "include").length;
 
   return (
-    <div className="ps-card ps-deck-card">
-      <div className="ps-card-header">
+    <section className="lx-section">
+      {/* Section Heading & Ruled Filter Bar */}
+      <div className="lx-section-head">
         <div>
-          <div className="ps-eyebrow">RAYYAN-GRADE TITLE &amp; ABSTRACT SCREENING DECK</div>
-          <h3 className="ps-card-title">{title || protocol.title}</h3>
+          <h1 className="lx-section-title">{title || protocol.title}</h1>
         </div>
-        <div className="ps-btn-row">
+        <div className="lx-head-controls">
           <button
             type="button"
-            className={`ps-btn ps-btn-sm ${blindMode ? "ps-btn-warn" : "ps-btn-ghost"}`}
+            className={`lx-text-toggle ${blindMode ? "is-warn" : ""}`}
             onClick={() => setBlindMode(!blindMode)}
-            title="Toggle Blind Dual-Reviewer Mode (Shortcut: B)"
           >
-            {blindMode ? <EyeOff size={14} /> : <Eye size={14} />}
-            {blindMode ? "Blind Mode ON" : "Blind Mode OFF"}
+            {blindMode ? "Blind Mode: Active" : "Blind Mode: Off"}
           </button>
-          <button
-            type="button"
-            className="ps-btn ps-btn-secondary ps-btn-sm"
-            onClick={runHeuristicAiTriage}
-          >
-            <Sparkles size={14} /> AI Pre-Screen All
+          <span className="lx-sep">·</span>
+          <button type="button" className="lx-text-toggle" onClick={runHeuristicAiTriage}>
+            Re-score AI Triage
           </button>
         </div>
       </div>
 
-      {/* Filter & Inter-Rater Agreement Strip */}
-      <div className="ps-deck-toolbar">
-        <div className="ps-filter-pills">
+      <div className="lx-filter-bar">
+        <div className="lx-filter-tabs">
           {(
             [
               ["all", `All (${allStudies.length})`],
@@ -292,8 +269,8 @@ export function ScreeningDeckView({
             <button
               key={key}
               type="button"
-              className={`ps-filter-pill ${activeFilter === key ? "is-active" : ""} ${
-                key === "conflicts" && agreement.conflicts > 0 ? "has-alert" : ""
+              className={`lx-filter-tab ${activeFilter === key ? "is-active" : ""} ${
+                key === "conflicts" && agreement.conflicts > 0 ? "is-conflict" : ""
               }`}
               onClick={() => setActiveFilter(key)}
             >
@@ -301,36 +278,24 @@ export function ScreeningDeckView({
             </button>
           ))}
         </div>
-
-        <div className="ps-toolbar-right">
-          {!blindMode && agreement.cohensKappa !== null && (
-            <span className="ps-pill ps-pill-neutral" title="Human vs AI Inter-Rater Reliability">
-              Cohen&apos;s κ = {agreement.cohensKappa.toFixed(2)} ({agreement.interpretation})
-            </span>
-          )}
-          <div className="ps-search-mini">
-            <Search size={13} />
-            <input
-              placeholder="Filter queue..."
-              value={keywordFilter}
-              onChange={(e) => setKeywordFilter(e.target.value)}
-            />
-          </div>
-        </div>
+        <input
+          className="lx-filter-search"
+          placeholder="Filter records…"
+          value={keywordFilter}
+          onChange={(e) => setKeywordFilter(e.target.value)}
+        />
       </div>
 
       {isSearching ? (
-        <div className="ps-loading-box">
-          Querying OpenAlex, PubMed E-Utilities &amp; ClinicalTrials.gov and deduplicating DOIs...
+        <div className="lx-loading">
+          Querying OpenAlex, PubMed E-Utilities, and ClinicalTrials.gov and deduplicating DOIs…
         </div>
       ) : !activeStudy ? (
-        <div className="ps-empty">
-          No studies match this filter yet. Run a live search above or switch filters.
-        </div>
+        <div className="lx-empty">No records match the current filter.</div>
       ) : (
-        <div className="ps-deck-split">
-          {/* Compact Queue List */}
-          <div className="ps-deck-list">
+        <div className="lx-deck-grid">
+          {/* Left Column: Ruled Citation Queue (no card boxes) */}
+          <div className="lx-queue" role="listbox" aria-label="Study screening queue">
             {filteredStudies.map((s) => {
               const isConflict =
                 !blindMode &&
@@ -341,90 +306,86 @@ export function ScreeningDeckView({
                 <button
                   key={s.id}
                   type="button"
-                  className={`ps-queue-item ${activeStudy.id === s.id ? "is-selected" : ""}`}
+                  role="option"
+                  aria-selected={activeStudy.id === s.id}
+                  className={`lx-queue-row status-${s.finalDecision} ${
+                    activeStudy.id === s.id ? "is-selected" : ""
+                  }`}
                   onClick={() => selectStudy(s.id)}
                 >
-                  <div className="ps-queue-top">
-                    <span className={`ps-dot ps-dot-${s.finalDecision}`} />
-                    <span className="ps-source-tag">{sourceBadgeLabel(s.source)}</span>
-                    <span className="ps-queue-year">{s.year ?? "—"}</span>
-                    {isConflict && <AlertTriangle size={12} className="ps-conflict-icon" />}
+                  <div className="lx-queue-meta">
+                    <span>{sourceLabel(s.source)}</span>
+                    <span className="lx-mono">{s.year ?? "—"}</span>
                   </div>
-                  <div className="ps-queue-title">{s.title}</div>
-                  <div className="ps-queue-sub">
-                    {s.authors[0]} • {s.journal}
+                  <div className="lx-queue-title">{s.title}</div>
+                  <div className="lx-queue-authors">
+                    {s.authors[0]} · <em>{s.journal}</em>
+                    {isConflict && <span className="lx-conflict-flag"> · conflict</span>}
                   </div>
                 </button>
               );
             })}
           </div>
 
-          {/* Focused Screening Reader */}
-          <div className="ps-deck-reader">
-            <div className="ps-reader-meta">
-              <span className="ps-pill ps-pill-info">{sourceBadgeLabel(activeStudy.source)}</span>
-              {activeStudy.studyType && <span className="ps-pill ps-pill-neutral">{activeStudy.studyType}</span>}
-              {activeStudy.year && <span className="ps-pill ps-pill-neutral">{activeStudy.year}</span>}
+          {/* Center Manuscript Reader */}
+          <article className="lx-manuscript">
+            <div className="lx-record-meta">
+              <span>{sourceLabel(activeStudy.source)}</span>
+              {activeStudy.studyType && (
+                <>
+                  <span>·</span>
+                  <span>{activeStudy.studyType}</span>
+                </>
+              )}
+              {activeStudy.year && (
+                <>
+                  <span>·</span>
+                  <span className="lx-mono">{activeStudy.year}</span>
+                </>
+              )}
               {activeStudy.citationCount > 0 && (
-                <span className="ps-pill ps-pill-neutral">{activeStudy.citationCount} citations</span>
+                <>
+                  <span>·</span>
+                  <span className="lx-mono">
+                    {activeStudy.citationCount.toLocaleString()} citations
+                  </span>
+                </>
               )}
               {activeStudy.url && (
-                <a
-                  href={activeStudy.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="ps-link-pill"
-                >
-                  {activeStudy.doi ? `DOI` : activeStudy.pmid ? `PMID ${activeStudy.pmid}` : activeStudy.nctId ?? "Source"}
-                  <ExternalLink size={11} />
-                </a>
+                <>
+                  <span>·</span>
+                  <a href={activeStudy.url} target="_blank" rel="noreferrer" className="lx-doi-link">
+                    {activeStudy.doi
+                      ? `doi:${activeStudy.doi}`
+                      : activeStudy.pmid
+                        ? `PMID ${activeStudy.pmid}`
+                        : activeStudy.nctId ?? "Source"}
+                    <ExternalLink size={11} />
+                  </a>
+                </>
               )}
-              <span className="ps-reader-pos">
-                {activeIdx + 1} / {filteredStudies.length}
+              <span className="lx-record-pos lx-mono">
+                Record {activeIdx + 1} of {filteredStudies.length}
               </span>
             </div>
 
-            <h4 className="ps-reader-title">{activeStudy.title}</h4>
-            <div className="ps-reader-authors">
-              {activeStudy.authors.join(", ")} — <em>{activeStudy.journal}</em>
-            </div>
+            <h2 className="lx-paper-title">{activeStudy.title}</h2>
+            <p className="lx-paper-byline">
+              <span className="lx-authors">{activeStudy.authors.join(", ")}</span>
+              {" — "}
+              <em>{activeStudy.journal}</em>
+            </p>
 
-            {/* AI Second-Reviewer Banner (hidden in Blind Mode!) */}
-            {!blindMode && activeStudy.aiDecision !== "unscreened" && (
-              <div className={`ps-ai-banner ps-ai-${activeStudy.aiDecision}`}>
-                <div className="ps-ai-banner-top">
-                  <strong>
-                    AI Co-Reviewer: {activeStudy.aiDecision.toUpperCase()}
-                    {activeStudy.aiConfidence ? ` (${activeStudy.aiConfidence}% conf)` : ""}
-                  </strong>
-                  {activeStudy.humanDecision !== "unscreened" &&
-                    activeStudy.humanDecision !== activeStudy.aiDecision && (
-                      <span className="ps-pill ps-pill-warn">CONFLICT WITH HUMAN</span>
-                    )}
-                </div>
-                <p>{activeStudy.aiRationale}</p>
-              </div>
-            )}
-
-            {blindMode && (
-              <div className="ps-blind-banner">
-                <EyeOff size={14} />
-                <span>
-                  Blind Mode active: AI co-reviewer decisions are hidden to prevent anchoring bias. Turn Blind Mode OFF after screening to inspect Cohen&apos;s κ and conflicts.
-                </span>
-              </div>
-            )}
-
-            {/* PICO-Highlighted Abstract */}
-            <div className="ps-abstract-box">
-              <div className="ps-abstract-legend">
+            {/* Typeset Abstract with subtle archival highlights */}
+            <div className="lx-abstract-wrap">
+              <div className="lx-abstract-label">
                 <span>Abstract</span>
-                <span>
-                  <mark className="ps-mark-inc">Include PICO terms</mark>{" "}
-                  <mark className="ps-mark-exc">Exclude signals</mark>
+                <span className="lx-abstract-legend">
+                  <mark className="lx-mark-inc">PICO match</mark>{" "}
+                  <mark className="lx-mark-exc">Exclusion cue</mark>
                 </span>
               </div>
-              <p className="ps-abstract-text">
+              <p className="lx-abstract">
                 {renderHighlightedAbstract(
                   activeStudy.abstract,
                   protocol.highlightIncludeTerms,
@@ -433,120 +394,150 @@ export function ScreeningDeckView({
               </p>
             </div>
 
-            {/* Exclusion Reason Chips */}
-            <div className="ps-reasons-row">
-              <span className="ps-reasons-label">Exclusion reason:</span>
-              <div className="ps-reasons-chips">
-                {DEFAULT_EXCLUSION_REASONS.slice(0, 6).map((reason) => (
-                  <button
-                    key={reason}
-                    type="button"
-                    className={`ps-reason-chip ${selectedReason === reason ? "is-active" : ""}`}
-                    onClick={() => setSelectedReason(reason)}
-                  >
-                    {reason}
-                  </button>
-                ))}
+            {/* Marginal AI Note underneath abstract (Astra + Opus consensus) */}
+            {blindMode ? (
+              <div className="lx-marginal-note is-blind">
+                <strong>Blind review active.</strong> AI co-reviewer assessment is concealed until
+                blind mode is lifted (<kbd>B</kbd>).
               </div>
-            </div>
+            ) : (
+              activeStudy.aiDecision !== "unscreened" && (
+                <div className={`lx-marginal-note status-${activeStudy.aiDecision}`}>
+                  <strong>
+                    AI Co-Reviewer: <em>{activeStudy.aiDecision}</em>
+                    {activeStudy.aiConfidence ? ` (${(activeStudy.aiConfidence / 100).toFixed(2)})` : ""}
+                  </strong>
+                  {" — "}
+                  {activeStudy.aiRationale}
+                  {activeStudy.humanDecision !== "unscreened" &&
+                    activeStudy.humanDecision !== activeStudy.aiDecision && (
+                      <span className="lx-conflict-inline">
+                        {" "}
+                        [Disagreement with human vote: {activeStudy.humanDecision}]
+                      </span>
+                    )}
+                </div>
+              )
+            )}
 
-            {/* Action Decision Bar */}
-            <div className="ps-decision-bar">
-              <div className="ps-decision-buttons">
-                <button
-                  type="button"
-                  className={`ps-btn ps-btn-include ${
-                    activeStudy.humanDecision === "include" ? "is-picked" : ""
-                  }`}
-                  onClick={() => decideAndAdvance("include")}
-                >
-                  <Check size={15} /> Include <kbd>I</kbd>
-                </button>
-                <button
-                  type="button"
-                  className={`ps-btn ps-btn-maybe ${
-                    activeStudy.humanDecision === "maybe" ? "is-picked" : ""
-                  }`}
-                  onClick={() => decideAndAdvance("maybe")}
-                >
-                  <HelpCircle size={15} /> Maybe <kbd>M</kbd>
-                </button>
-                <button
-                  type="button"
-                  className={`ps-btn ps-btn-exclude ${
-                    activeStudy.humanDecision === "exclude" ? "is-picked" : ""
-                  }`}
-                  onClick={() => decideAndAdvance("exclude", selectedReason)}
-                >
-                  <X size={15} /> Exclude <kbd>E</kbd>
-                </button>
+            {/* Exclusion Reason Selector + Square Academic Decision Bar */}
+            <div className="lx-decision-block">
+              <div className="lx-reason-row">
+                <label className="lx-reason-label" htmlFor="lx-excl-select">
+                  Exclusion reason:
+                </label>
+                <div className="lx-reason-list" id="lx-excl-select">
+                  {DEFAULT_EXCLUSION_REASONS.slice(0, 6).map((reason) => (
+                    <button
+                      key={reason}
+                      type="button"
+                      className={`lx-reason-btn ${selectedReason === reason ? "is-active" : ""}`}
+                      onClick={() => setSelectedReason(reason)}
+                    >
+                      {reason}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <div className="ps-nav-buttons">
-                {undoStackLen > 0 && (
+              <div className="lx-decision-actions">
+                <div className="lx-vote-group">
                   <button
                     type="button"
-                    className="ps-btn ps-btn-ghost ps-btn-sm"
-                    onClick={undoLastDecision}
-                    title="Undo last decision (Z)"
+                    className={`lx-vote-btn lx-vote-include ${
+                      activeStudy.humanDecision === "include" ? "is-picked" : ""
+                    }`}
+                    onClick={() => decideAndAdvance("include")}
                   >
-                    <Undo2 size={13} /> Undo <kbd>Z</kbd>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="ps-icon-btn"
-                  onClick={() => {
-                    const prev =
-                      filteredStudies[
-                        (activeIdx - 1 + filteredStudies.length) % filteredStudies.length
-                      ];
-                    if (prev) selectStudy(prev.id);
-                  }}
-                  title="Previous (K)"
-                >
-                  <ChevronLeft size={16} />
-                </button>
-                <button
-                  type="button"
-                  className="ps-icon-btn"
-                  onClick={() => {
-                    const next = filteredStudies[(activeIdx + 1) % filteredStudies.length];
-                    if (next) selectStudy(next.id);
-                  }}
-                  title="Next (J)"
-                >
-                  <ChevronRight size={16} />
-                </button>
-              </div>
-            </div>
-
-            {includedCount > 0 && onAdvanceStage && (
-              <div className="ps-handoff-bar">
-                <span>
-                  <strong>{includedCount}</strong> studies included in synthesis
-                </span>
-                <div className="ps-btn-row">
-                  <button
-                    type="button"
-                    className="ps-btn ps-btn-secondary ps-btn-sm"
-                    onClick={() => onAdvanceStage("extraction")}
-                  >
-                    Extract Data &amp; RoB 2 →
+                    <kbd>I</kbd> Include
                   </button>
                   <button
                     type="button"
-                    className="ps-btn ps-btn-primary ps-btn-sm"
-                    onClick={() => onAdvanceStage("synthesis")}
+                    className={`lx-vote-btn lx-vote-maybe ${
+                      activeStudy.humanDecision === "maybe" ? "is-picked" : ""
+                    }`}
+                    onClick={() => decideAndAdvance("maybe")}
                   >
-                    Run Meta-Analysis &amp; Forest Plot →
+                    <kbd>M</kbd> Maybe
+                  </button>
+                  <button
+                    type="button"
+                    className={`lx-vote-btn lx-vote-exclude ${
+                      activeStudy.humanDecision === "exclude" ? "is-picked" : ""
+                    }`}
+                    onClick={() => decideAndAdvance("exclude", selectedReason)}
+                  >
+                    <kbd>E</kbd> Exclude
+                  </button>
+                </div>
+
+                <div className="lx-nav-group">
+                  {undoStackLen > 0 && (
+                    <button
+                      type="button"
+                      className="lx-btn lx-btn-outline"
+                      onClick={undoLastDecision}
+                      title="Undo last decision (Z)"
+                    >
+                      <Undo2 size={13} /> Undo
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="lx-btn lx-btn-outline"
+                    onClick={() => {
+                      const prev =
+                        filteredStudies[
+                          (activeIdx - 1 + filteredStudies.length) % filteredStudies.length
+                        ];
+                      if (prev) selectStudy(prev.id);
+                    }}
+                    aria-label="Previous record"
+                  >
+                    <ChevronLeft size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="lx-btn lx-btn-outline"
+                    onClick={() => {
+                      const next = filteredStudies[(activeIdx + 1) % filteredStudies.length];
+                      if (next) selectStudy(next.id);
+                    }}
+                    aria-label="Next record"
+                  >
+                    <ChevronRight size={14} />
                   </button>
                 </div>
               </div>
-            )}
-          </div>
+
+              {includedCount > 0 && onAdvanceStage && (
+                <div className="lx-handoff-row">
+                  <span>
+                    <strong className="lx-mono">{includedCount}</strong> studies included in synthesis
+                  </span>
+                  <div className="lx-handoff-links">
+                    <button
+                      type="button"
+                      className="lx-inline-link"
+                      onClick={() => onAdvanceStage("extraction")}
+                    >
+                      Proceed to Extraction &amp; RoB 2 →
+                    </button>
+                    <span>·</span>
+                    <button
+                      type="button"
+                      className="lx-inline-link"
+                      onClick={() => onAdvanceStage("synthesis")}
+                    >
+                      Proceed to Meta-Analysis →
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </article>
         </div>
       )}
-    </div>
+    </section>
   );
 }

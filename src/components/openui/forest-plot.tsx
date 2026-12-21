@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { computeRandomEffectsMeta } from "@/lib/meta-analysis";
 import { useSrmaStore } from "@/store/use-srma-store";
-import { Plus, Trash2, Sparkles } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 
 export interface ForestPlotViewProps {
   title?: string;
@@ -20,18 +20,17 @@ export function ForestPlotView({ title, outcomeLabel }: ForestPlotViewProps) {
   const studiesById = useSrmaStore((s) => s.studiesById);
 
   const [newLabel, setNewLabel] = useState("");
-
   const meta = useMemo(() => computeRandomEffectsMeta(forestRows), [forestRows]);
 
   const handleAddRow = () => {
-    const label = newLabel.trim() || `Trial ${forestRows.length + 1} (${new Date().getFullYear()})`;
+    const label = newLabel.trim() || `Study ${forestRows.length + 1} (${new Date().getFullYear()})`;
     addForestRow({
       id: `row-${Date.now()}`,
       label,
       year: new Date().getFullYear(),
-      eventsTreat: 14,
+      eventsTreat: 12,
       totalTreat: 120,
-      eventsCtrl: 24,
+      eventsCtrl: 22,
       totalCtrl: 120,
     });
     setNewLabel("");
@@ -44,12 +43,13 @@ export function ForestPlotView({ title, outcomeLabel }: ForestPlotViewProps) {
     for (const s of included) {
       if (forestRows.some((r) => r.id === s.id)) continue;
       const author = (s.authors[0] || "Study").split(/\s+/).pop() || "Study";
-      // Initialize with editable placeholder arms (user fills verified counts from full text)
-      const nMatch = (s.extraction.sampleSize || s.abstract).match(/(?:n\s*=\s*|enrolled\s+)(\d{2,5})/i);
-      const halfN = nMatch ? Math.max(10, Math.round(Number(nMatch[1]) / 2)) : 50;
+      const nMatch = (s.extraction.sampleSize || s.abstract).match(
+        /(\d{2,5})\s+(?:patients|participants|adults)/i,
+      );
+      const halfN = nMatch ? Math.max(10, Math.round(Number(nMatch[1]) / 2)) : 100;
       addForestRow({
         id: s.id,
-        label: `${author} et al. (${s.year ?? "n.d."}) [enter events]`,
+        label: `${author} et al. (${s.year ?? "n.d."})`,
         year: s.year,
         eventsTreat: 0,
         totalTreat: halfN,
@@ -59,277 +59,237 @@ export function ForestPlotView({ title, outcomeLabel }: ForestPlotViewProps) {
     }
   };
 
-  // Log scale mapper: RR from 0.1 to 4.0 mapped onto x in [20, 300]
+  // Logarithmic axis mapper [0.1, 4.0] -> [10, 230]
   const minLog = Math.log(0.1);
   const maxLog = Math.log(4.0);
-  const plotLeft = 16;
-  const plotRight = 304;
+  const xLeft = 10;
+  const xRight = 230;
   const mapX = (rr: number) => {
     const clamped = Math.max(0.1, Math.min(4.0, rr));
     const t = (Math.log(clamped) - minLog) / (maxLog - minLog);
-    return plotLeft + t * (plotRight - plotLeft);
+    return xLeft + t * (xRight - xLeft);
   };
   const nullX = mapX(1.0);
   const ticks = [0.1, 0.25, 0.5, 1, 2, 4];
 
-  const svgHeight = meta ? 68 + meta.studies.length * 34 + 44 : 120;
-
   return (
-    <div className="ps-card ps-forest-card">
-      <div className="ps-card-header">
+    <figure className="lx-figure">
+      <div className="lx-section-head">
         <div>
-          <div className="ps-eyebrow">LIVE RANDOM-EFFECTS META-ANALYSIS (DERSIMONIAN–LAIRD)</div>
-          <h3 className="ps-card-title">{title || outcomeLabel || storeOutcome}</h3>
+          <h2 className="lx-section-title">
+            {title || outcomeLabel || storeOutcome}
+          </h2>
+          <p className="lx-subtitle">
+            DerSimonian–Laird random-effects model · Edit any 2×2 event count to recompute live
+          </p>
         </div>
-        <button
-          type="button"
-          className="ps-btn ps-btn-ghost ps-btn-sm"
-          onClick={handleImportIncluded}
-          title="Pull included studies from screening queue into meta-analysis table"
-        >
-          <Sparkles size={14} /> Sync Included Studies
+        <button type="button" className="lx-btn lx-btn-outline" onClick={handleImportIncluded}>
+          Sync Included Studies
         </button>
       </div>
 
-      {meta && (
-        <div className="ps-kpi-strip">
-          <div className="ps-kpi">
-            <span className="ps-kpi-label">Pooled Risk Ratio</span>
-            <strong className="ps-kpi-val">
-              {meta.pooledRr.toFixed(2)}{" "}
-              <span className="ps-kpi-ci">
-                ({meta.pooledCiLow.toFixed(2)}–{meta.pooledCiHigh.toFixed(2)})
-              </span>
-            </strong>
-          </div>
-          <div className="ps-kpi">
-            <span className="ps-kpi-label">Overall Effect</span>
-            <strong className="ps-kpi-val">
-              Z = {meta.zScore.toFixed(2)}, p = {meta.pValue < 0.001 ? "<0.001" : meta.pValue.toFixed(3)}
-            </strong>
-          </div>
-          <div className="ps-kpi">
-            <span className="ps-kpi-label">Heterogeneity (I² / τ²)</span>
-            <strong className="ps-kpi-val">
-              I² = {meta.iSquared.toFixed(1)}% • τ² = {meta.tauSquared.toFixed(3)}
-            </strong>
-          </div>
-          <div className="ps-kpi">
-            <span className="ps-kpi-label">Total Participants</span>
-            <strong className="ps-kpi-val">N = {meta.totalParticipants.toLocaleString()}</strong>
-          </div>
-        </div>
-      )}
-
-      <div className="ps-forest-layout">
-        {/* Editable 2x2 Extraction Table */}
-        <div className="ps-table-wrap">
-          <table className="ps-table">
-            <thead>
-              <tr>
-                <th>Study</th>
-                <th className="ps-num">Tx Ev</th>
-                <th className="ps-num">Tx N</th>
-                <th className="ps-num">Ctrl Ev</th>
-                <th className="ps-num">Ctrl N</th>
-                <th className="ps-num">RR (95% CI)</th>
-                <th className="ps-num">Wt%</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {forestRows.map((row) => {
-                const comp = meta?.studies.find((s) => s.id === row.id);
-                return (
-                  <tr key={row.id}>
-                    <td>
-                      <input
-                        className="ps-cell-input ps-cell-text"
-                        value={row.label}
-                        onChange={(e) => updateForestRow(row.id, { label: e.target.value })}
-                      />
-                    </td>
-                    <td className="ps-num">
+      {/* Row-Aligned Publication Forest Table (NEJM / Cochrane style) */}
+      <div className="lx-table-scroll">
+        <table className="lx-booktabs lx-forest-table">
+          <thead>
+            <tr>
+              <th style={{ width: "26%" }}>Study</th>
+              <th className="lx-num">Tx (e/N)</th>
+              <th className="lx-num">Ctrl (e/N)</th>
+              <th style={{ width: "248px", textAlign: "center" }}>Risk Ratio (95% CI)</th>
+              <th className="lx-num">RR [95% CI]</th>
+              <th className="lx-num">Wt</th>
+              <th style={{ width: 26 }} />
+            </tr>
+          </thead>
+          <tbody>
+            {forestRows.map((row) => {
+              const comp = meta?.studies.find((s) => s.id === row.id);
+              const size = comp ? Math.max(6, Math.min(14, 4 + Math.sqrt(comp.weightPct) * 1.25)) : 8;
+              return (
+                <tr key={row.id}>
+                  <td>
+                    <input
+                      className="lx-inline-input lx-inline-label"
+                      value={row.label}
+                      onChange={(e) => updateForestRow(row.id, { label: e.target.value })}
+                    />
+                  </td>
+                  <td className="lx-num">
+                    <span className="lx-pair-input">
                       <input
                         type="number"
                         min={0}
-                        className="ps-cell-input ps-cell-num"
+                        className="lx-inline-input lx-inline-num"
                         value={row.eventsTreat}
                         onChange={(e) =>
                           updateForestRow(row.id, { eventsTreat: Math.max(0, Number(e.target.value)) })
                         }
                       />
-                    </td>
-                    <td className="ps-num">
+                      <span>/</span>
                       <input
                         type="number"
                         min={1}
-                        className="ps-cell-input ps-cell-num"
+                        className="lx-inline-input lx-inline-num"
                         value={row.totalTreat}
                         onChange={(e) =>
                           updateForestRow(row.id, { totalTreat: Math.max(1, Number(e.target.value)) })
                         }
                       />
-                    </td>
-                    <td className="ps-num">
+                    </span>
+                  </td>
+                  <td className="lx-num">
+                    <span className="lx-pair-input">
                       <input
                         type="number"
                         min={0}
-                        className="ps-cell-input ps-cell-num"
+                        className="lx-inline-input lx-inline-num"
                         value={row.eventsCtrl}
                         onChange={(e) =>
                           updateForestRow(row.id, { eventsCtrl: Math.max(0, Number(e.target.value)) })
                         }
                       />
-                    </td>
-                    <td className="ps-num">
+                      <span>/</span>
                       <input
                         type="number"
                         min={1}
-                        className="ps-cell-input ps-cell-num"
+                        className="lx-inline-input lx-inline-num"
                         value={row.totalCtrl}
                         onChange={(e) =>
                           updateForestRow(row.id, { totalCtrl: Math.max(1, Number(e.target.value)) })
                         }
                       />
-                    </td>
-                    <td className="ps-num ps-mono">
-                      {comp ? `${comp.rr.toFixed(2)} (${comp.ciLow.toFixed(2)}–${comp.ciHigh.toFixed(2)})` : "—"}
-                    </td>
-                    <td className="ps-num ps-mono">{comp ? `${comp.weightPct.toFixed(1)}%` : "—"}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="ps-icon-btn"
-                        onClick={() => removeForestRow(row.id)}
-                        aria-label={`Remove ${row.label}`}
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                    </span>
+                  </td>
+                  <td className="lx-plot-cell">
+                    {comp && (
+                      <svg viewBox="0 0 240 26" className="lx-forest-row-svg">
+                        <line x1={nullX} y1={0} x2={nullX} y2={26} className="lx-svg-null" />
+                        <line
+                          x1={mapX(comp.ciLow)}
+                          y1={13}
+                          x2={mapX(comp.ciHigh)}
+                          y2={13}
+                          className="lx-svg-whisker"
+                        />
+                        <line
+                          x1={mapX(comp.ciLow)}
+                          y1={9}
+                          x2={mapX(comp.ciLow)}
+                          y2={17}
+                          className="lx-svg-whisker"
+                        />
+                        <line
+                          x1={mapX(comp.ciHigh)}
+                          y1={9}
+                          x2={mapX(comp.ciHigh)}
+                          y2={17}
+                          className="lx-svg-whisker"
+                        />
+                        <rect
+                          x={mapX(comp.rr) - size / 2}
+                          y={13 - size / 2}
+                          width={size}
+                          height={size}
+                          className="lx-svg-square"
+                        />
+                      </svg>
+                    )}
+                  </td>
+                  <td className="lx-num lx-mono">
+                    {comp
+                      ? `${comp.rr.toFixed(2)} [${comp.ciLow.toFixed(2)}, ${comp.ciHigh.toFixed(2)}]`
+                      : "—"}
+                  </td>
+                  <td className="lx-num lx-mono">
+                    {comp ? `${comp.weightPct.toFixed(1)}%` : "—"}
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="lx-row-del"
+                      onClick={() => removeForestRow(row.id)}
+                      aria-label={`Remove ${row.label}`}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
 
-          <div className="ps-add-row-bar">
-            <input
-              className="ps-input ps-input-sm"
-              placeholder="Add study row (e.g. EMPEROR-Preserved 2021)..."
-              value={newLabel}
-              onChange={(e) => setNewLabel(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleAddRow()}
-            />
-            <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" onClick={handleAddRow}>
-              <Plus size={14} /> Add Study
-            </button>
-          </div>
-        </div>
-
-        {/* Live SVG Forest Plot */}
-        {meta && (
-          <div className="ps-forest-svg-panel">
-            <div className="ps-forest-legend">
-              <span>← Favors Intervention</span>
-              <span>Null (1.0)</span>
-              <span>Favors Control →</span>
-            </div>
-            <svg viewBox={`0 0 320 ${svgHeight}`} className="ps-forest-svg">
-              {/* Vertical null line at RR = 1.0 */}
-              <line
-                x1={nullX}
-                y1={14}
-                x2={nullX}
-                y2={svgHeight - 36}
-                strokeDasharray="4 4"
-                className="ps-forest-null-line"
-              />
-
-              {/* Individual Study CI Whiskers + Weight-scaled Squares */}
-              {meta.studies.map((st, idx) => {
-                const y = 30 + idx * 34;
-                const x1 = mapX(st.ciLow);
-                const x2 = mapX(st.ciHigh);
-                const xc = mapX(st.rr);
-                const size = Math.max(6, Math.min(16, 5 + Math.sqrt(st.weightPct) * 1.4));
-                return (
-                  <g key={st.id}>
-                    <line x1={x1} y1={y} x2={x2} y2={y} className="ps-forest-whisker" />
-                    <line x1={x1} y1={y - 4} x2={x1} y2={y + 4} className="ps-forest-whisker" />
-                    <line x1={x2} y1={y - 4} x2={x2} y2={y + 4} className="ps-forest-whisker" />
-                    <rect
-                      x={xc - size / 2}
-                      y={y - size / 2}
-                      width={size}
-                      height={size}
-                      rx={2}
-                      className="ps-forest-square"
+            {/* Pooled Random-Effects Summary Row + Log Axis */}
+            {meta && (
+              <tr className="lx-row-summary">
+                <td>
+                  <strong>Random-effects model</strong>
+                  <div className="lx-muted">N = {meta.totalParticipants.toLocaleString()}</div>
+                </td>
+                <td className="lx-num lx-mono">
+                  {forestRows.reduce((a, r) => a + r.eventsTreat, 0)}/
+                  {forestRows.reduce((a, r) => a + r.totalTreat, 0)}
+                </td>
+                <td className="lx-num lx-mono">
+                  {forestRows.reduce((a, r) => a + r.eventsCtrl, 0)}/
+                  {forestRows.reduce((a, r) => a + r.totalCtrl, 0)}
+                </td>
+                <td className="lx-plot-cell">
+                  <svg viewBox="0 0 240 46" className="lx-forest-row-svg">
+                    <line x1={nullX} y1={0} x2={nullX} y2={26} className="lx-svg-null" />
+                    <polygon
+                      points={`${mapX(meta.pooledCiLow)},13 ${mapX(meta.pooledRr)},5 ${mapX(meta.pooledCiHigh)},13 ${mapX(meta.pooledRr)},21`}
+                      className="lx-svg-diamond"
                     />
-                    <text x={plotLeft} y={y - 10} className="ps-forest-row-label">
-                      {st.label.slice(0, 28)}
-                    </text>
-                  </g>
-                );
-              })}
-
-              {/* Pooled Random-Effects Diamond */}
-              {(() => {
-                const dy = 34 + meta.studies.length * 34;
-                const dLow = mapX(meta.pooledCiLow);
-                const dMid = mapX(meta.pooledRr);
-                const dHigh = mapX(meta.pooledCiHigh);
-                const points = `${dLow},${dy} ${dMid},${dy - 9} ${dHigh},${dy} ${dMid},${dy + 9}`;
-                return (
-                  <g>
-                    <line
-                      x1={plotLeft}
-                      y1={dy - 18}
-                      x2={plotRight}
-                      y2={dy - 18}
-                      className="ps-forest-divider"
-                    />
-                    <polygon points={points} className="ps-forest-diamond" />
-                    <text x={plotLeft} y={dy + 20} className="ps-forest-pooled-label">
-                      Pooled RE: {meta.pooledRr.toFixed(2)} [{meta.pooledCiLow.toFixed(2)},{" "}
-                      {meta.pooledCiHigh.toFixed(2)}]
-                    </text>
-                  </g>
-                );
-              })()}
-
-              {/* Log-Scale Axis */}
-              <line
-                x1={plotLeft}
-                y1={svgHeight - 24}
-                x2={plotRight}
-                y2={svgHeight - 24}
-                className="ps-forest-axis"
-              />
-              {ticks.map((t) => {
-                const tx = mapX(t);
-                return (
-                  <g key={t}>
-                    <line
-                      x1={tx}
-                      y1={svgHeight - 24}
-                      x2={tx}
-                      y2={svgHeight - 19}
-                      className="ps-forest-axis"
-                    />
-                    <text x={tx} y={svgHeight - 6} textAnchor="middle" className="ps-forest-tick">
-                      {t}
-                    </text>
-                  </g>
-                );
-              })}
-            </svg>
-            <p className="ps-hint">
-              Edit any 2×2 event count on the left — the DerSimonian–Laird pooled diamond, I², and p-value recompute live in-browser.
-            </p>
-          </div>
-        )}
+                    <line x1={xLeft} y1={28} x2={xRight} y2={28} className="lx-svg-axis" />
+                    {ticks.map((t) => (
+                      <g key={t}>
+                        <line x1={mapX(t)} y1={28} x2={mapX(t)} y2={32} className="lx-svg-axis" />
+                        <text x={mapX(t)} y={43} textAnchor="middle" className="lx-svg-tick">
+                          {t}
+                        </text>
+                      </g>
+                    ))}
+                  </svg>
+                </td>
+                <td className="lx-num lx-mono">
+                  <strong>
+                    {meta.pooledRr.toFixed(2)} [{meta.pooledCiLow.toFixed(2)},{" "}
+                    {meta.pooledCiHigh.toFixed(2)}]
+                  </strong>
+                </td>
+                <td className="lx-num lx-mono">
+                  <strong>100%</strong>
+                </td>
+                <td />
+              </tr>
+            )}
+          </tbody>
+        </table>
       </div>
-    </div>
+
+      {/* LaTeX-Style Statistical Footnote */}
+      {meta && (
+        <figcaption className="lx-figcaption">
+          <em>Heterogeneity:</em> τ² = {meta.tauSquared.toFixed(3)}, Q = {meta.cochranQ.toFixed(2)}{" "}
+          (df = {meta.df}), I² = {meta.iSquared.toFixed(1)}%.{" "}
+          <em>Test for overall effect:</em> Z = {meta.zScore.toFixed(2)}, p{" "}
+          {meta.pValue < 0.001 ? "< 0.001" : `= ${meta.pValue.toFixed(3)}`}. Values &lt; 1.0 favor
+          intervention; squares are proportional to inverse-variance study weights.
+        </figcaption>
+      )}
+
+      <div className="lx-add-inline">
+        <input
+          className="lx-input"
+          placeholder="Add study row (e.g. EMPEROR-Preserved 2021)…"
+          value={newLabel}
+          onChange={(e) => setNewLabel(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && handleAddRow()}
+        />
+        <button type="button" className="lx-btn lx-btn-outline" onClick={handleAddRow}>
+          <Plus size={13} /> Add Study
+        </button>
+      </div>
+    </figure>
   );
 }

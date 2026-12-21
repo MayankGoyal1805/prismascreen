@@ -28,11 +28,6 @@ function escapeStr(s: string): string {
   return s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, " ");
 }
 
-/**
- * Generates a valid, high-craft OpenUI Lang program tailored to the user's SRMA command.
- * Used as a seamless local fallback when THESYS_API_KEY is not configured, while still
- * running through the exact same @openuidev/react-lang Renderer + custom SRMA library.
- */
 function buildDeterministicOpenUiProgram(
   prompt: string,
   ctx: NonNullable<WorkbenchRequest["context"]>,
@@ -40,11 +35,7 @@ function buildDeterministicOpenUiProgram(
   const lower = prompt.toLowerCase();
   const title = escapeStr(ctx.protocolTitle || "Systematic Review & Meta-Analysis");
   const query = escapeStr(ctx.searchQuery || prompt);
-  const included = ctx.includedCount ?? 0;
-  const total = ctx.totalStudies ?? 0;
-  const conflicts = ctx.conflictCount ?? 0;
 
-  // Detect custom column requests like "add column for X"
   const customCols: string[] = [];
   if (/kccq|lvef|fev1|adverse|dosage|biomarker|mortality|safety|subgroup/.test(lower)) {
     if (lower.includes("kccq")) customCols.push("KCCQ-CSS Change");
@@ -57,57 +48,39 @@ function buildDeterministicOpenUiProgram(
   const extraColsExpr =
     customCols.length > 0
       ? `[${customCols.map((c) => `"${escapeStr(c)}"`).join(", ")}]`
-      : `["Key Effect Size", "Adverse Events"]`;
+      : `["Primary Effect", "Adverse Events"]`;
 
   if (/forest|meta-analysis|meta analysis|pooled|synthesi|effect size|heterogeneit/.test(lower)) {
-    return `root = Col([banner, forest, prisma], 4)
-banner = Card([bannerHead, bannerBody], "outline", 2, 4)
-bannerHead = Row([Title("Quantitative Evidence Synthesis", "md"), Badge("DerSimonian–Laird RE", "info")], 3, "center", "between", true)
-bannerBody = Text("Interactive random-effects meta-analysis paired with your live PRISMA 2020 funnel. Edit any 2×2 event count below to watch the pooled Risk Ratio diamond, I², and p-value recompute instantaneously.", "sm", "muted")
-forest = ForestPlot("Random-Effects Forest Plot — ${title}")
-prisma = PrismaFlow("PRISMA 2020 Flow Diagram — ${title}")`;
+    return `root = Col([forest, prisma], 6)
+forest = ForestPlot("Figure 1. Random-Effects Meta-Analysis — ${title}")
+prisma = PrismaFlow("Figure 2. PRISMA 2020 Flow Diagram — ${title}")`;
   }
 
   if (/rob|risk of bias|bias|quality|extract|matrix|table|column/.test(lower)) {
-    return `root = Col([banner, extract, rob], 4)
-banner = Card([bannerHead, bannerBody], "outline", 2, 4)
-bannerHead = Row([Title("Data Extraction & Cochrane RoB 2 Appraisal", "md"), Badge("${included || total} Studies Ready", "success")], 3, "center", "between", true)
-bannerBody = Text("Custom extraction schema dynamically expanded for this review alongside the 5-domain Cochrane RoB 2 traffic-light matrix. Click any traffic light to update domain bias judgments or export to CSV, RIS, BibTeX, and PRISMA JSON.", "sm", "muted")
-extract = ExtractionMatrix("Structured Evidence Table — ${title}", ${extraColsExpr})
-rob = RobMatrix("Cochrane RoB 2 Traffic-Light Matrix")`;
+    return `root = Col([extract, rob], 6)
+extract = ExtractionMatrix("Table 1. Structured Data Extraction — ${title}", ${extraColsExpr})
+rob = RobMatrix("Table 2. Cochrane RoB 2 Quality Appraisal")`;
   }
 
   if (/conflict|disagree|kappa|blind/.test(lower)) {
-    return `root = Col([banner, deck, prisma], 4)
-banner = Card([bannerHead, bannerBody], "outline", 2, 4)
-bannerHead = Row([Title("Dual-Reviewer Conflict Adjudication", "md"), Badge("${conflicts} Conflicts", "warning")], 3, "center", "between", true)
-bannerBody = Text("Showing studies where Human and AI co-reviewer decisions diverge. Inspect PICO-highlighted abstracts, resolve conflicts with I / M / E keys, and watch Cohen's κ and PRISMA counts update in real time.", "sm", "muted")
-deck = ScreeningDeck("${query}", "Conflict Resolution Queue", "conflicts")
-prisma = PrismaFlow("Live PRISMA 2020 Audit Trail")`;
+    return `root = Col([deck], 4)
+deck = ScreeningDeck("${query}", "Conflict Adjudication — ${title}", "conflicts")`;
   }
 
   if (/protocol|pico|criteria|setup|define|plan/.test(lower)) {
-    return `root = Col([banner, pico, deck], 4)
-banner = Card([bannerHead, bannerBody], "outline", 2, 4)
-bannerHead = Row([Title("PRISMA-P Protocol & Multi-Database Search", "md"), Badge("OpenAlex · PubMed · CT.gov", "info")], 3, "center", "between", true)
-bannerBody = Text("Refine your PICO elements and green/red abstract highlight terms below. Any keyword edit immediately updates the live abstract highlighter in your screening cockpit.", "sm", "muted")
+    return `root = Col([pico, deck], 6)
 pico = PicoProtocolCard("${title}")
-deck = ScreeningDeck("${query}", "Live Literature Screening Queue", "all")`;
+deck = ScreeningDeck("${query}", "${title}", "all")`;
   }
 
-  // Default: Search & Screen real literature for any topic the user typed!
   const afterFor = prompt.match(/for:\s*(.+)$/i)?.[1]?.trim();
   const stripped = (afterFor || prompt)
     .replace(/^(search|find|screen|review|build|create|run|show)\s+/i, "")
     .trim();
   const searchTerm = escapeStr(stripped || ctx.searchQuery || prompt);
 
-  return `root = Col([banner, deck, prisma], 4)
-banner = Card([bannerHead, bannerBody], "outline", 2, 4)
-bannerHead = Row([Title("Live Multi-Database Screening Cockpit", "md"), Badge("OpenAlex + PubMed + ClinicalTrials.gov", "success")], 3, "center", "between", true)
-bannerBody = Text("Querying peer-reviewed databases and clinical trial registries with automatic DOI & title deduplication. Use keyboard shortcuts I (Include), M (Maybe), E (Exclude), Z (Undo), B (Blind Mode) — watch the PRISMA 2020 flow update on every vote.", "sm", "muted")
-deck = ScreeningDeck("${searchTerm}", "${title}", "all")
-prisma = PrismaFlow("Live PRISMA 2020 Flow Diagram")`;
+  return `root = Col([deck], 4)
+deck = ScreeningDeck("${searchTerm}", "${title}", "all")`;
 }
 
 export async function POST(req: Request) {
@@ -126,7 +99,7 @@ export async function POST(req: Request) {
       const openai = createOpenAI({ baseURL: "https://api.thesys.dev/v1", apiKey });
       const system =
         generateSystemPrompt({ cloud: true, library, promptOptions }) +
-        `\n\nCURRENT WORKSPACE STATE:\n- Protocol: ${ctx.protocolTitle ?? "Untitled"}\n- Active Search Query: ${ctx.searchQuery ?? "none"}\n- Total Unique Studies: ${ctx.totalStudies ?? 0}\n- Included: ${ctx.includedCount ?? 0}, Excluded: ${ctx.excludedCount ?? 0}, Maybe: ${ctx.maybeCount ?? 0}, Conflicts: ${ctx.conflictCount ?? 0}\n- Respond ONLY with valid OpenUI Lang statements starting with root = Col([...]). Do not wrap in markdown fences.`;
+        `\n\nCURRENT WORKSPACE STATE:\n- Protocol: ${ctx.protocolTitle ?? "Untitled"}\n- Active Search Query: ${ctx.searchQuery ?? "none"}\n- Total Unique Studies: ${ctx.totalStudies ?? 0}\n- Included: ${ctx.includedCount ?? 0}, Excluded: ${ctx.excludedCount ?? 0}, Maybe: ${ctx.maybeCount ?? 0}, Conflicts: ${ctx.conflictCount ?? 0}\n- Respond ONLY with clean, concise OpenUI Lang statements starting with root = Col([...]). Do not emit redundant introductory banner cards.`;
 
       const result = streamText({
         model: openai.chat(model),
@@ -146,7 +119,6 @@ export async function POST(req: Request) {
       });
     }
 
-    // Stream deterministic real-data OpenUI Lang program progressively so OpenUI Renderer streams smoothly
     const program = buildDeterministicOpenUiProgram(prompt, ctx);
     const lines = program.split("\n");
     const encoder = new TextEncoder();
@@ -156,7 +128,7 @@ export async function POST(req: Request) {
         for (let i = 0; i < lines.length; i++) {
           const chunk = (i === 0 ? "" : "\n") + lines[i];
           controller.enqueue(encoder.encode(chunk));
-          await new Promise((r) => setTimeout(r, 45));
+          await new Promise((r) => setTimeout(r, 35));
         }
         controller.close();
       },
@@ -165,7 +137,7 @@ export async function POST(req: Request) {
     return new Response(stream, {
       headers: {
         "Content-Type": "text/plain; charset=utf-8",
-        "X-PrismaScreen-Mode": "local-openui-engine",
+        "X-PrismaScreen-Mode": "openui-lang-runtime",
       },
     });
   } catch (error) {
