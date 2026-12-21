@@ -510,6 +510,27 @@ export default function PrismaWorkbench() {
                 >
                   <Upload size={12} /> Import .RIS / .BibTeX
                 </button>
+                <span className="lx-sep">·</span>
+                <button
+                  type="button"
+                  className="lx-inline-link"
+                  onClick={async () => {
+                    try {
+                      const r = await fetch("/samples/hfpef-landmark-trials.ris");
+                      const txt = await r.text();
+                      const parsed = parseReferenceFile(txt);
+                      if (parsed.length > 0) {
+                        ingestStudies(parsed, { import: parsed.length }, "merge");
+                        useSrmaStore.getState().runHeuristicAiTriage();
+                        setImportNotice(`Loaded ${parsed.length} sample NEJM trials (.RIS).`);
+                      }
+                    } catch {
+                      setImportNotice("Could not load sample RIS file.");
+                    }
+                  }}
+                >
+                  Load sample .RIS
+                </button>
               </div>
               {importNotice && <p className="lx-margin-note">{importNotice}</p>}
 
